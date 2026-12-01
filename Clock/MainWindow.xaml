@@ -1,0 +1,81 @@
+﻿<Window x:Class="Clock.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:app="clr-namespace:Clock"
+        xmlns:tb="http://www.hardcodet.net/taskbar"
+        mc:Ignorable="d"
+        
+        Title="On-Screen Clock Widget"
+        
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        
+        Topmost="{app:Settings Topmost}"
+        
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        MinWidth="{Binding RelativeSource={RelativeSource Self}, Path=Width}"
+        MinHeight="{Binding RelativeSource={RelativeSource Self}, Path=Height}"
+
+        Left="{app:Settings WindowLeft}"
+        Top="{app:Settings WindowTop}"
+  >
+
+    <Window.CommandBindings>
+        <CommandBinding
+      Command="app:ApplicationCommands.Quit" 
+      Executed="QuitCommandOnExecuted"
+    />
+        <CommandBinding
+      Command="app:ApplicationCommands.ToggleTopmost" 
+      Executed="ToggleTopmostOnExecuted"
+    />
+        <CommandBinding
+        Command="app:ApplicationCommands.ChangeFontSize" 
+        Executed="ChangeFontSizeOnExecuted"
+    />
+        <CommandBinding
+            Command="app:ApplicationCommands.ChangeFontColor" 
+            Executed="ChangeFontColorOnExecuted"
+    />
+    </Window.CommandBindings>
+
+    <Window.ContextMenu>
+        <ContextMenu>
+            <MenuItem Command="app:ApplicationCommands.ToggleTopmost"
+                      IsCheckable="True"
+                      IsChecked="{app:Settings Topmost, Mode=OneWay}"/>
+            <Separator />
+            <MenuItem Header="Change Font Size">
+                      <TextBox Width="50" Text="{Binding Source={x:Static app:Properties.Settings.Default}, Path=TimeFontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </MenuItem>
+            <Separator />
+            <MenuItem Header="Change Font Color" Command="app:ApplicationCommands.ChangeFontColor" />
+            <Separator />
+            <MenuItem Header="Run at Startup" IsCheckable="True" IsChecked="{Binding IsStartupEnabled}" Click="ToggleStartup_Click" />
+            <Separator />
+            <MenuItem Command="app:ApplicationCommands.Quit" />
+        </ContextMenu>
+    </Window.ContextMenu>
+
+    <Grid>
+        <tb:TaskbarIcon
+      IconSource="desktop-clock.ico"
+      TrayLeftMouseDown="TaskbarIcon_TrayLeftMouseDown"
+      TrayRightMouseDown="TaskbarIcon_TrayRightMouseDown"
+    />
+
+        <TextBlock
+      Foreground="{app:Settings TimeColor}" 
+      FontFamily="{app:Settings TimeFontFamily}"
+      FontSize="{app:Settings TimeFontSize}"
+      Text="{Binding TimeText}"
+      HorizontalAlignment="Stretch" 
+      VerticalAlignment="Stretch"
+    />
+    </Grid>
+</Window>
