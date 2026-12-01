@@ -70,6 +70,28 @@ namespace Clock
             };
             listener.Start();
 
+            // Migrate user settings from a previous version's config folder.
+            try
+            {
+                string currentVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString();
+                if (Clock.Properties.Settings.Default.SettingsVersion != currentVersion)
+                {
+                    try
+                    {
+                        Clock.Properties.Settings.Default.Upgrade();
+                    }
+                    catch
+                    {
+                    }
+
+                    Clock.Properties.Settings.Default.SettingsVersion = currentVersion;
+                    Clock.Properties.Settings.Default.Save();
+                }
+            }
+            catch
+            {
+            }
+
             base.OnStartup(e);
         }
 
