@@ -6,7 +6,7 @@
       <Value Profile="(Default)">Gray</Value>
     </Setting>
     <Setting Name="TimeFontFamily" Type="System.String" Scope="User">
-      <Value Profile="(Default)">DIGITAL-7</Value>
+      <Value Profile="(Default)">Consolas</Value>
     </Setting>
     <Setting Name="TimeFontSize" Type="System.String" Scope="User">
       <Value Profile="(Default)">80</Value>

@@ -84,7 +84,7 @@
                     </TextBox.Text>
                 </TextBox>
             </MenuItem>
-            <MenuItem Header="Change Font Color" Command="app:ApplicationCommands.ChangeFontColor" />
+            <MenuItem Header="Change Font Color" Click="ChangeFontColor_Click" />
             <MenuItem Header="Change Font..." Click="ChangeFont_Click" />
 
             <Separator />
