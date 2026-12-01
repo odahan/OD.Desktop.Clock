@@ -16,7 +16,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <Version>3.1.1</Version>
+    <Version>3.1.2</Version>
     <AssemblyTitle>Clock</AssemblyTitle>
     <Product>Clock</Product>
     <Copyright>Copyright © 2020</Copyright>

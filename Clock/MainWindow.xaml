@@ -103,7 +103,7 @@
             <Separator />
             <MenuItem Header="Run at Startup" IsCheckable="True" IsChecked="{Binding IsStartupEnabled}" Click="ToggleStartup_Click" />
             <Separator />
-            <MenuItem Command="app:ApplicationCommands.Quit" />
+            <MenuItem Header="Quit" Click="Quit_Click" />
         </ContextMenu>
     </Window.ContextMenu>
 

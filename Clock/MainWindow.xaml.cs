@@ -298,6 +298,11 @@ namespace Clock
             System.Windows.Application.Current.Shutdown();
         }
 
+        private void Quit_Click(object sender, RoutedEventArgs e)
+        {
+            System.Windows.Application.Current.Shutdown();
+        }
+
         private void CommandOnCanExecute(object sender, CanExecuteRoutedEventArgs e)
         {
             e.CanExecute = true;
