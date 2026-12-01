@@ -1,18 +1,20 @@
-﻿using Microsoft.Win32;
-using System;
+﻿using System;
+using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
 
 
 namespace Clock
 {
     [StructLayout(LayoutKind.Sequential)]
-    public struct WIN32Rectangle
+    internal struct WIN32Rectangle
     {
         public int Left;
         public int Top;
@@ -22,9 +24,16 @@ namespace Clock
 
     public partial class MainWindow : Window
     {
-
         private const string StartupKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
         private const string AppName = "ClockAppENAXOS";
+
+        private const uint MonitorDefaultToNearest = 2;
+        private const int MdtEffectiveDpi = 0;
+
+        private readonly DispatcherTimer _saveTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(750)
+        };
 
         public ClockViewModel ViewModel { get; } = new ClockViewModel();
 
@@ -32,70 +41,174 @@ namespace Clock
         {
             InitializeComponent();
             DataContext = ViewModel;
-            Loaded += MainWindow_Loaded;
-            MouseDown += MainWindow_MouseDown;
-            SizeChanged += MainWindow_SizeChanged;
 
             ContextMenu.PlacementTarget = this;
+            ContextMenu.Opened += ContextMenu_Opened;
 
-            Focus();
+            Loaded += MainWindow_Loaded;
+            Closed += MainWindow_Closed;
+            MouseDown += MainWindow_MouseDown;
+            SizeChanged += MainWindow_SizeChanged;
+            LocationChanged += MainWindow_LocationChanged;
+            _saveTimer.Tick += SaveTimer_Tick;
+
+            ((INotifyPropertyChanged)Clock.Properties.Settings.Default).PropertyChanged += Settings_PropertyChanged;
 
             ViewModel.IsStartupEnabled = IsStartupEnabled();
+            UpdateDateFormatMenu();
         }
 
-        private void SetStartup(bool enable)
+        public void ShowAndActivate()
         {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, true))
-                {
-                    if (enable)
-                    {
-                        string exePath = Environment.GetCommandLineArgs()[0];
-                        key.SetValue(AppName, $"\"{exePath}\"");
-                    }
-                    else
-                    {
-                        key.DeleteValue(AppName, false);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show($"Failed to set startup: {ex.Message}");
-            }
-        }
+            if (!IsVisible)
+                Show();
 
-        private bool IsStartupEnabled()
-        {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, false))
-            {
-                return key.GetValue(AppName) != null;
-            }
+            ClampToVirtualScreen();
+            Activate();
+            Focus();
         }
-
-        private void ToggleStartup_Click(object sender, RoutedEventArgs e)
-        {
-            var menuItem = sender as System.Windows.Controls.MenuItem;
-            if (menuItem != null)
-            {
-                bool enable = menuItem.IsChecked;
-                SetStartup(enable);
-                ViewModel.IsStartupEnabled = enable;
-            }
-        }
-
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             var helper = new WindowInteropHelper(this);
-            var handle = helper.Handle;
+            IntPtr handle = helper.Handle;
 
-            HwndSource.FromHwnd(handle).AddHook(HwndMessageHook);
+            HwndSource source = HwndSource.FromHwnd(handle);
+            source?.AddHook(HwndMessageHook);
 
             var exStyle = (int)WindowStylesInterop.GetWindowLong(handle, (int)WindowStylesInterop.GetWindowLongFields.GWL_EXSTYLE);
             exStyle |= (int)WindowStylesInterop.ExtendedWindowStyles.WS_EX_TOOLWINDOW;
             WindowStylesInterop.SetWindowLong(handle, (int)WindowStylesInterop.GetWindowLongFields.GWL_EXSTYLE, (IntPtr)exStyle);
+
+            ClampToVirtualScreen();
+            UpdateClockWidth();
+            UpdateBackground();
+            Activate();
+            Focus();
+
+            SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
+        }
+
+        private void MainWindow_Closed(object sender, EventArgs e)
+        {
+            SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+            ((INotifyPropertyChanged)Clock.Properties.Settings.Default).PropertyChanged -= Settings_PropertyChanged;
+            _saveTimer.Stop();
+            Clock.Properties.Settings.Default.Save();
+            TrayIcon?.Dispose();
+        }
+
+        private void Settings_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            switch (e.PropertyName)
+            {
+                case nameof(Properties.Settings.TimeFontSize):
+                case nameof(Properties.Settings.TimeFontFamily):
+                    // Let the bindings apply the new font before measuring.
+                    Dispatcher.BeginInvoke(new Action(UpdateClockWidth));
+                    break;
+
+                case nameof(Properties.Settings.DateFormat):
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        UpdateDateFormatMenu();
+                        ViewModel.Refresh();
+                        UpdateClockWidth();
+                    }));
+                    break;
+
+                case nameof(Properties.Settings.BackgroundEnabled):
+                case nameof(Properties.Settings.BackgroundOpacity):
+                    UpdateBackground();
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Freezes the width of the clock text so that the current time never
+        /// resizes the widget: only the font size (or family) does. The width is
+        /// the widest text the clock can display for the whole year, so a new
+        /// second, a new day or a new month never changes the window size either.
+        /// </summary>
+        private void UpdateClockWidth()
+        {
+            if (ClockText == null || ClockText.FontSize <= 0)
+                return;
+
+            var typeface = new Typeface(
+                ClockText.FontFamily,
+                ClockText.FontStyle,
+                ClockText.FontWeight,
+                ClockText.FontStretch);
+
+            double fontSize = ClockText.FontSize;
+            double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            char widestDigit = FindWidestDigit(typeface, fontSize, pixelsPerDip);
+
+            string format = Properties.Settings.Default.DateFormat;
+            if (string.IsNullOrWhiteSpace(format))
+                format = "F";
+
+            double width = 0;
+            var culture = CultureInfo.CurrentCulture;
+            var day = new DateTime(2000, 1, 1);
+
+            for (int i = 0; i < 366; i++)
+            {
+                string text = ClockTextFormatter.Format(day.AddDays(i), format, culture);
+
+                width = Math.Max(width, MeasureText(ReplaceDigits(text, widestDigit), typeface, fontSize, pixelsPerDip));
+            }
+
+            ClockText.MinWidth = Math.Ceiling(width) + 2;
+        }
+
+        /// <summary>
+        /// Some fonts (for example DIGITAL-7) draw a narrow "1". Using the widest
+        /// digit in the measured sample makes the width independent of the value.
+        /// </summary>
+        private static char FindWidestDigit(Typeface typeface, double fontSize, double pixelsPerDip)
+        {
+            char widest = '0';
+            double widestWidth = -1;
+
+            for (char digit = '0'; digit <= '9'; digit++)
+            {
+                double width = MeasureText(digit.ToString(), typeface, fontSize, pixelsPerDip);
+                if (width > widestWidth)
+                {
+                    widestWidth = width;
+                    widest = digit;
+                }
+            }
+
+            return widest;
+        }
+
+        private static string ReplaceDigits(string text, char replacement)
+        {
+            char[] characters = text.ToCharArray();
+            for (int i = 0; i < characters.Length; i++)
+            {
+                if (char.IsDigit(characters[i]))
+                    characters[i] = replacement;
+            }
+
+            return new string(characters);
+        }
+
+        private static double MeasureText(string text, Typeface typeface, double fontSize, double pixelsPerDip)
+        {
+            var formattedText = new FormattedText(
+                text,
+                CultureInfo.CurrentCulture,
+                System.Windows.FlowDirection.LeftToRight,
+                typeface,
+                fontSize,
+                Brushes.Black,
+                pixelsPerDip);
+
+            return formattedText.WidthIncludingTrailingWhitespace;
         }
 
         private void MainWindow_MouseDown(object sender, MouseButtonEventArgs e)
@@ -106,78 +219,77 @@ namespace Clock
 
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (Left < SystemParameters.VirtualScreenLeft)
-                Left = SystemParameters.VirtualScreenLeft;
+            ClampToVirtualScreen();
+        }
 
-            if (Left > SystemParameters.VirtualScreenWidth - Width)
-                Left = SystemParameters.VirtualScreenWidth - Width;
+        private void MainWindow_LocationChanged(object sender, EventArgs e)
+        {
+            ScheduleSave();
+        }
 
-            if (Top < SystemParameters.VirtualScreenTop)
-                Top = SystemParameters.VirtualScreenTop;
-
-            if (Top > SystemParameters.VirtualScreenHeight - Height)
-                Top = SystemParameters.VirtualScreenHeight - Height;
-
+        private void SaveTimer_Tick(object sender, EventArgs e)
+        {
+            _saveTimer.Stop();
             Clock.Properties.Settings.Default.Save();
+        }
+
+        private void ScheduleSave()
+        {
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
+        private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(ClampToVirtualScreen));
+        }
+
+        /// <summary>
+        /// Keeps the widget inside the virtual desktop. The size itself is driven
+        /// by the font size (SizeToContent), never by the screen size.
+        /// </summary>
+        private void ClampToVirtualScreen()
+        {
+            if (double.IsNaN(Left) || double.IsNaN(Top) || ActualWidth <= 0 || ActualHeight <= 0)
+                return;
+
+            double minLeft = SystemParameters.VirtualScreenLeft;
+            double minTop = SystemParameters.VirtualScreenTop;
+            double maxLeft = minLeft + SystemParameters.VirtualScreenWidth - ActualWidth;
+            double maxTop = minTop + SystemParameters.VirtualScreenHeight - ActualHeight;
+
+            Left = Math.Max(minLeft, Math.Min(Left, maxLeft));
+            Top = Math.Max(minTop, Math.Min(Top, maxTop));
         }
 
         private IntPtr HwndMessageHook(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam, ref bool bHandled)
         {
-            const int WM_SIZING = 0x0214;
             const int WM_MOVING = 0x0216;
 
-            switch (msg)
+            if (msg == WM_MOVING)
             {
-                case WM_SIZING:
-                case WM_MOVING:
-                    {
-                        var rect = (WIN32Rectangle)Marshal.PtrToStructure(lParam, typeof(WIN32Rectangle));
-                        var dpi = VisualTreeHelper.GetDpi(this);
+                // WM_MOVING works in physical pixels, so use the Win32 virtual
+                // screen instead of the DIP-based WPF system parameters.
+                var rect = (WIN32Rectangle)Marshal.PtrToStructure(lParam, typeof(WIN32Rectangle));
+                System.Drawing.Rectangle bounds = SystemInformation.VirtualScreen;
 
-                        var width = (int)(Width * dpi.DpiScaleX);
-                        var minLeft = (int)(SystemParameters.VirtualScreenLeft * dpi.DpiScaleX);
-                        var maxLeft = (int)(SystemParameters.VirtualScreenWidth * dpi.DpiScaleX - width);
+                int width = rect.Right - rect.Left;
+                int height = rect.Bottom - rect.Top;
 
-                        var height = (int)(Height * dpi.DpiScaleY);
-                        var minTop = (int)(SystemParameters.VirtualScreenTop * dpi.DpiScaleY);
-                        var maxTop = (int)(SystemParameters.VirtualScreenHeight * dpi.DpiScaleY - height);
+                int left = Math.Max(bounds.Left, Math.Min(rect.Left, bounds.Right - width));
+                int top = Math.Max(bounds.Top, Math.Min(rect.Top, bounds.Bottom - height));
 
-                        if (rect.Left < minLeft)
-                        {
-                            rect.Left = minLeft;
-                            bHandled = true;
-                        }
-
-                        if (rect.Left > maxLeft)
-                        {
-                            rect.Left = maxLeft;
-                            bHandled = true;
-                        }
-
-                        if (rect.Top < minTop)
-                        {
-                            rect.Top = minTop;
-                            bHandled = true;
-                        }
-
-                        if (rect.Top > maxTop)
-                        {
-                            rect.Top = maxTop;
-                            bHandled = true;
-                        }
-
-                        if (bHandled)
-                        {
-                            rect.Right = rect.Left + width;
-                            rect.Bottom = rect.Top + height;
-                            Marshal.StructureToPtr(rect, lParam, true);
-                        }
-                    }
-                    break;
-
-                default:
-                    break;
+                if (left != rect.Left || top != rect.Top)
+                {
+                    rect.Left = left;
+                    rect.Top = top;
+                    rect.Right = left + width;
+                    rect.Bottom = top + height;
+                    Marshal.StructureToPtr(rect, lParam, true);
+                    bHandled = true;
+                }
             }
+
             return IntPtr.Zero;
         }
 
@@ -189,79 +301,225 @@ namespace Clock
         private void ToggleTopmostOnExecuted(object sender, ExecutedRoutedEventArgs e)
         {
             Properties.Settings.Default.Topmost = !Properties.Settings.Default.Topmost;
-            Clock.Properties.Settings.Default.Save();
-        }
-
-        private void ChangeFontSizeOnExecuted(object sender, ExecutedRoutedEventArgs e)
-        {
-            if (e.Parameter is double newSize)
-            {
-                Properties.Settings.Default.TimeFontSize = newSize.ToString();
-                Properties.Settings.Default.Save();
-            }
+            Properties.Settings.Default.Save();
         }
 
         private void ChangeFontColorOnExecuted(object sender, ExecutedRoutedEventArgs e)
         {
-            var colorPickerWindow = new ColorPickerWindow();
+            var colorPickerWindow = new ColorPickerWindow { Owner = this };
             SetColorPickerWindowPosition(colorPickerWindow);
+
             if (colorPickerWindow.ShowDialog() == true)
             {
-                var color = colorPickerWindow.SelectedColor;
+                Color? color = colorPickerWindow.SelectedColor;
                 if (color.HasValue)
                 {
                     var brush = new SolidColorBrush(color.Value);
-                    Properties.Settings.Default.TimeColor = new BrushConverter().ConvertToString(brush);
-                    Properties.Settings.Default.Save();
+                    string colorString = new BrushConverter().ConvertToString(brush);
+                    if (!string.IsNullOrEmpty(colorString))
+                    {
+                        Properties.Settings.Default.TimeColor = colorString;
+                        Properties.Settings.Default.Save();
+                    }
                 }
             }
         }
 
+        /// <summary>
+        /// Opens the color dialog right next to the menu the user just clicked,
+        /// instead of next to the (possibly very wide) clock window.
+        /// </summary>
         private void SetColorPickerWindowPosition(Window colorPickerWindow)
         {
-            // Get the position of the main window
-            var mainWindowRect = new Rect(Left, Top, Width, Height);
+            System.Drawing.Point cursor = System.Windows.Forms.Cursor.Position;
+            Screen screen = Screen.FromPoint(cursor);
+            System.Drawing.Rectangle work = screen.WorkingArea;
 
-            // Get the screen containing the main window
-            var screen = Screen.FromRectangle(new System.Drawing.Rectangle((int)mainWindowRect.Left, (int)mainWindowRect.Top, (int)mainWindowRect.Width, (int)mainWindowRect.Height));
-            var screenBounds = screen.WorkingArea;
+            double scaleX;
+            double scaleY;
 
-            // Calculate the position for the color picker window
-            double left = mainWindowRect.Right;
-            double top = mainWindowRect.Top;
+            IntPtr monitor = MonitorFromPoint(
+                new NativePoint { X = cursor.X, Y = cursor.Y },
+                MonitorDefaultToNearest);
 
-            // Adjust the position if the color picker window would be off-screen
-            if (left + colorPickerWindow.Width > screenBounds.Right)
+            if (monitor != IntPtr.Zero &&
+                GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out uint dpiY) == 0)
             {
-                left = mainWindowRect.Left - colorPickerWindow.Width;
+                scaleX = dpiX / 96.0;
+                scaleY = dpiY / 96.0;
             }
-            if (top + colorPickerWindow.Height > screenBounds.Bottom)
+            else
             {
-                top = mainWindowRect.Bottom - colorPickerWindow.Height;
-            }
-            if (left < screenBounds.Left)
-            {
-                left = screenBounds.Left;
-            }
-            if (top < screenBounds.Top)
-            {
-                top = screenBounds.Top;
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                scaleX = dpi.DpiScaleX;
+                scaleY = dpi.DpiScaleY;
             }
 
-            // Set the position of the color picker window
-            colorPickerWindow.Left = left;
-            colorPickerWindow.Top = top;
+            int width = (int)Math.Round(colorPickerWindow.Width * scaleX);
+            int height = (int)Math.Round(colorPickerWindow.Height * scaleY);
+            const int gap = 12;
+
+            int left = cursor.X + gap;
+            int top = cursor.Y + gap;
+
+            if (left + width > work.Right)
+                left = cursor.X - width - gap;
+
+            if (top + height > work.Bottom)
+                top = work.Bottom - height;
+
+            if (left < work.Left)
+                left = work.Left;
+
+            if (top < work.Top)
+                top = work.Top;
+
+            colorPickerWindow.Left = left / scaleX;
+            colorPickerWindow.Top = top / scaleY;
+        }
+
+        private void DateFormat_Click(object sender, RoutedEventArgs e)
+        {
+            var menuItem = sender as System.Windows.Controls.MenuItem;
+            if (menuItem == null || !(menuItem.Tag is string format))
+                return;
+
+            // The settings change handler refreshes the text and the frozen
+            // width once the click has been processed.
+            Properties.Settings.Default.DateFormat = format;
+            Properties.Settings.Default.Save();
+
+            // Clicking the current format unchecks it automatically; restore
+            // the check mark right away.
+            UpdateDateFormatMenu();
+        }
+
+        private void ContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            UpdateDateFormatMenu();
+        }
+
+        private void UpdateDateFormatMenu()
+        {
+            if (DateFormatMenuItem == null)
+                return;
+
+            string current = Properties.Settings.Default.DateFormat;
+
+            foreach (object item in DateFormatMenuItem.Items)
+            {
+                if (item is System.Windows.Controls.MenuItem menuItem &&
+                    menuItem.Tag is string format)
+                {
+                    menuItem.IsChecked = string.Equals(format, current, StringComparison.Ordinal);
+                }
+            }
+        }
+
+        private void UpdateBackground()
+        {
+            if (BackgroundBorder == null)
+                return;
+
+            double opacity = Properties.Settings.Default.BackgroundEnabled
+                ? Properties.Settings.Default.BackgroundOpacity / 100.0
+                : 0.0;
+
+            BackgroundBorder.Opacity = Math.Max(0.0, Math.Min(1.0, opacity));
         }
 
         private void TaskbarIcon_TrayLeftMouseDown(object sender, RoutedEventArgs e)
         {
-            Activate();
+            ShowAndActivate();
         }
 
         private void TaskbarIcon_TrayRightMouseDown(object sender, RoutedEventArgs e)
         {
             ContextMenu.IsOpen = true;
-            CommandManager.InvalidateRequerySuggested();
         }
+
+        private void ToggleStartup_Click(object sender, RoutedEventArgs e)
+        {
+            var menuItem = sender as System.Windows.Controls.MenuItem;
+            if (menuItem == null)
+                return;
+
+            try
+            {
+                SetStartup(menuItem.IsChecked);
+            }
+            finally
+            {
+                // Always reflect the real state, even if the registry write failed.
+                ViewModel.IsStartupEnabled = IsStartupEnabled();
+                menuItem.IsChecked = ViewModel.IsStartupEnabled;
+            }
+        }
+
+        private static string ExecutablePath
+        {
+            get
+            {
+                string path = Environment.ProcessPath;
+
+                if (string.IsNullOrEmpty(path))
+                    path = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+
+                return path;
+            }
+        }
+
+        private void SetStartup(bool enable)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(StartupKey))
+                {
+                    if (key == null)
+                        throw new InvalidOperationException("The startup registry key is not accessible.");
+
+                    if (enable)
+                        key.SetValue(AppName, $"\"{ExecutablePath}\"");
+                    else
+                        key.DeleteValue(AppName, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"Failed to set startup: {ex.Message}");
+            }
+        }
+
+        private bool IsStartupEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(StartupKey, false))
+                {
+                    string value = key?.GetValue(AppName) as string;
+                    if (string.IsNullOrEmpty(value))
+                        return false;
+
+                    return string.Equals(value, $"\"{ExecutablePath}\"", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(NativePoint pt, uint dwFlags);
+
+        [DllImport("Shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
     }
 }

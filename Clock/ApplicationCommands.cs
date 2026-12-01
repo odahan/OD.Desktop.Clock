@@ -8,7 +8,6 @@ namespace Clock
   {
     public static RoutedCommand Quit { get; }
     public static RoutedCommand ToggleTopmost { get; }
-    public static RoutedUICommand ChangeFontSize { get; }
     public static RoutedUICommand ChangeFontColor { get; }
 
         static ApplicationCommands()
@@ -24,9 +23,6 @@ namespace Clock
         {
           new KeyGesture(Key.T, ModifierKeys.Control)
         });
-
-      ChangeFontSize = new RoutedUICommand(
-        "Change Font Size", "ChangeFontSize", typeof(ApplicationCommands));
 
       ChangeFontColor = new RoutedUICommand("Change Font Color", "ChangeFontColor", typeof(ApplicationCommands));
     }

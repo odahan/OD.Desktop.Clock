@@ -1,29 +1,85 @@
 ﻿using System;
+using System.ComponentModel;
+using System.Globalization;
 using System.Windows.Threading;
-using Microsoft.Win32;
-using PropertyChanged;
 
 namespace Clock
 {
-    [AddINotifyPropertyChangedInterface]
-    public class ClockViewModel
+    public class ClockViewModel : INotifyPropertyChanged
     {
-        public string TimeText { get; private set; }
+        private string _timeText;
+        private bool _isStartupEnabled;
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public string TimeText
+        {
+            get { return _timeText; }
+            private set
+            {
+                if (_timeText == value)
+                    return;
+
+                _timeText = value;
+                OnPropertyChanged(nameof(TimeText));
+            }
+        }
+
+        public bool IsStartupEnabled
+        {
+            get { return _isStartupEnabled; }
+            set
+            {
+                if (_isStartupEnabled == value)
+                    return;
+
+                _isStartupEnabled = value;
+                OnPropertyChanged(nameof(IsStartupEnabled));
+            }
+        }
 
         public ClockViewModel()
         {
-            Timer.Interval = TimeSpan.FromSeconds(1);
             Timer.Tick += OnTimer;
+            UpdateTime();
+
+            Timer.Interval = TimeSpan.FromMilliseconds(1000 - DateTime.Now.Millisecond + 5);
             Timer.Start();
         }
 
-        public bool IsStartupEnabled { get; set; }
+        /// <summary>
+        /// Re-applies the current date/time format without waiting for the next tick.
+        /// </summary>
+        public void Refresh()
+        {
+            UpdateTime();
+        }
 
         private void OnTimer(object sender, EventArgs e)
         {
-            var now = DateTime.Now;
-            var nowString = now.ToString("F");
-            TimeText = (now.Second % 2 == 0) ? nowString + "." : nowString;
+            UpdateTime();
+
+            // Re-align on the next second instead of accumulating drift.
+            Timer.Interval = TimeSpan.FromMilliseconds(1000 - DateTime.Now.Millisecond + 5);
+        }
+
+        private void UpdateTime()
+        {
+            TimeText = ClockTextFormatter.Format(DateTime.Now, DateFormat, CultureInfo.CurrentCulture);
+        }
+
+        private static string DateFormat
+        {
+            get
+            {
+                string format = Properties.Settings.Default.DateFormat;
+                return string.IsNullOrWhiteSpace(format) ? "F" : format;
+            }
+        }
+
+        private void OnPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
 
         private DispatcherTimer Timer { get; } = new DispatcherTimer();

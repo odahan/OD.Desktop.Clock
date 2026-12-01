@@ -18,8 +18,6 @@
         
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
-        MinWidth="{Binding RelativeSource={RelativeSource Self}, Path=Width}"
-        MinHeight="{Binding RelativeSource={RelativeSource Self}, Path=Height}"
 
         Left="{app:Settings WindowLeft}"
         Top="{app:Settings WindowTop}"
@@ -35,10 +33,6 @@
       Executed="ToggleTopmostOnExecuted"
     />
         <CommandBinding
-        Command="app:ApplicationCommands.ChangeFontSize" 
-        Executed="ChangeFontSizeOnExecuted"
-    />
-        <CommandBinding
             Command="app:ApplicationCommands.ChangeFontColor" 
             Executed="ChangeFontColorOnExecuted"
     />
@@ -50,11 +44,57 @@
                       IsCheckable="True"
                       IsChecked="{app:Settings Topmost, Mode=OneWay}"/>
             <Separator />
-            <MenuItem Header="Change Font Size">
-                      <TextBox Width="50" Text="{Binding Source={x:Static app:Properties.Settings.Default}, Path=TimeFontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+            <MenuItem x:Name="DateFormatMenuItem" Header="Date format">
+                <MenuItem Header="Full date and time"
+                          Tag="F"
+                          IsCheckable="True"
+                          Click="DateFormat_Click" />
+                <MenuItem Header="Short names (3 letters)"
+                          Tag="ddd dd MMM yyyy HH:mm:ss"
+                          IsCheckable="True"
+                          Click="DateFormat_Click" />
+                <MenuItem Header="Numeric date (01/12/2026)"
+                          Tag="dd/MM/yyyy HH:mm:ss"
+                          IsCheckable="True"
+                          Click="DateFormat_Click" />
+                <MenuItem Header="Numeric date without year (01/12)"
+                          Tag="dd/MM HH:mm:ss"
+                          IsCheckable="True"
+                          Click="DateFormat_Click" />
             </MenuItem>
+
             <Separator />
+            <MenuItem Header="Change Font Size" StaysOpenOnClick="True">
+                <TextBox Width="70">
+                    <TextBox.Text>
+                        <Binding Source="{x:Static app:Properties.Settings.Default}"
+                                 Path="TimeFontSize"
+                                 Mode="TwoWay"
+                                 UpdateSourceTrigger="PropertyChanged"
+                                 Delay="400">
+                            <Binding.ValidationRules>
+                                <app:FontSizeValidationRule />
+                            </Binding.ValidationRules>
+                        </Binding>
+                    </TextBox.Text>
+                </TextBox>
+            </MenuItem>
             <MenuItem Header="Change Font Color" Command="app:ApplicationCommands.ChangeFontColor" />
+
+            <Separator />
+            <MenuItem Header="Black background"
+                      IsCheckable="True"
+                      IsChecked="{app:Settings BackgroundEnabled}" />
+            <MenuItem Header="Background opacity" StaysOpenOnClick="True">
+                <Slider Width="150"
+                        Minimum="0"
+                        Maximum="100"
+                        TickFrequency="5"
+                        IsMoveToPointEnabled="True"
+                        Value="{app:Settings BackgroundOpacity}" />
+            </MenuItem>
+
             <Separator />
             <MenuItem Header="Run at Startup" IsCheckable="True" IsChecked="{Binding IsStartupEnabled}" Click="ToggleStartup_Click" />
             <Separator />
@@ -64,18 +104,37 @@
 
     <Grid>
         <tb:TaskbarIcon
+      x:Name="TrayIcon"
       IconSource="desktop-clock.ico"
+      ToolTipText="Clock"
       TrayLeftMouseDown="TaskbarIcon_TrayLeftMouseDown"
       TrayRightMouseDown="TaskbarIcon_TrayRightMouseDown"
     />
 
+        <!--
+            Optional rounded black background. Its opacity is applied in code
+            (see UpdateBackground) so the clock text always stays fully opaque.
+        -->
+        <Border x:Name="BackgroundBorder"
+                Background="Black"
+                CornerRadius="12"
+                Opacity="0" />
+
+        <!--
+            The window sizes itself to the clock text. Its width is frozen for the
+            current font size (see UpdateClockWidth) so changing seconds never
+            resizes the widget: only a font size change does.
+        -->
         <TextBlock
-      Foreground="{app:Settings TimeColor}" 
-      FontFamily="{app:Settings TimeFontFamily}"
-      FontSize="{app:Settings TimeFontSize}"
-      Text="{Binding TimeText}"
-      HorizontalAlignment="Stretch" 
-      VerticalAlignment="Stretch"
-    />
+              x:Name="ClockText"
+              Margin="16,6"
+              Foreground="{app:Settings TimeColor}" 
+              FontFamily="{app:Settings TimeFontFamily}"
+              FontSize="{app:Settings TimeFontSize}"
+              Text="{Binding TimeText}"
+              Typography.NumeralAlignment="Tabular"
+              HorizontalAlignment="Stretch" 
+              VerticalAlignment="Stretch"
+            />
     </Grid>
 </Window>

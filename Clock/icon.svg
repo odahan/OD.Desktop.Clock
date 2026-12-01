@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">
-  <title>icon.svg</title>
-  <g id="Layer_1" data-name="Layer 1">
-    <rect x="0" y="0" width="512" height="512" fill="#000000" opacity="0.84"/>
-    <text id="text3717" transform="matrix(0.8 0 0 0.957 45.442 326.704)" x="0" y="0" xml:space="preserve" font-family="AcmeFont, sans-serif" font-size="190.134" fill="#c7b299"><tspan x="0" y="0">00:00</tspan></text>
-    <path id="rect3719" d="M39.531 146.539 L472.469 146.539 C484.665 146.539 494.552 156.425 494.552 168.621 L494.552 343.379 C494.552 355.575 484.665 365.461 472.469 365.461 L39.531 365.461 C27.335 365.461 17.448 355.575 17.448 343.379 L17.448 168.621 C17.448 156.425 27.335 146.539 39.531 146.539 Z" fill="none" stroke="#ff9955" stroke-width="12.351"/>
-  </g>
-</svg>
