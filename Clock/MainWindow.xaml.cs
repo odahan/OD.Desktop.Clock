@@ -298,6 +298,12 @@ namespace Clock
             System.Windows.Application.Current.Shutdown();
         }
 
+        private void CommandOnCanExecute(object sender, CanExecuteRoutedEventArgs e)
+        {
+            e.CanExecute = true;
+            e.Handled = true;
+        }
+
         private void ToggleTopmostOnExecuted(object sender, ExecutedRoutedEventArgs e)
         {
             Properties.Settings.Default.Topmost = !Properties.Settings.Default.Topmost;
