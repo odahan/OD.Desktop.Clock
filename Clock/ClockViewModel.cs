@@ -9,6 +9,7 @@ namespace Clock
     {
         private string _timeText;
         private bool _isStartupEnabled;
+        private string _customFormat;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
@@ -38,6 +39,51 @@ namespace Clock
             }
         }
 
+        /// <summary>
+        /// Two-way binding for the Custom format TextBox.
+        /// Displays exactly what the user typed. Validation is attempted on
+        /// every change and the clock display updates instantly when the
+        /// format becomes valid (and falls back to the saved format when
+        /// the format is invalid).
+        /// </summary>
+        public string CustomFormat
+        {
+            get => _customFormat;
+            set
+            {
+                if (_customFormat == value)
+                    return;
+
+                _customFormat = value;
+                ApplyCustomFormatOrFallback();
+            }
+        }
+
+        private void ApplyCustomFormatOrFallback()
+        {
+            var saved = Properties.Settings.Default.DateFormat;
+            var displayFormat = string.IsNullOrWhiteSpace(saved) ? "F" : saved;
+
+            if (!string.IsNullOrWhiteSpace(_customFormat))
+            {
+                try
+                {
+                    // Validate by formatting the current time.
+                    ClockTextFormatter.Format(DateTime.Now, _customFormat, CultureInfo.CurrentCulture);
+                    displayFormat = _customFormat;
+                    // Also persist the valid custom format.
+                    Properties.Settings.Default.DateFormat = _customFormat;
+                    Properties.Settings.Default.Save();
+                }
+                catch (FormatException)
+                {
+                    // Invalid — the clock will keep showing with the saved format.
+                }
+            }
+
+            TimeText = ClockTextFormatter.Format(DateTime.Now, displayFormat, CultureInfo.CurrentCulture);
+        }
+
         public ClockViewModel()
         {
             Timer.Tick += OnTimer;
@@ -65,16 +111,10 @@ namespace Clock
 
         private void UpdateTime()
         {
-            TimeText = ClockTextFormatter.Format(DateTime.Now, DateFormat, CultureInfo.CurrentCulture);
-        }
-
-        private static string DateFormat
-        {
-            get
-            {
-                string format = Properties.Settings.Default.DateFormat;
-                return string.IsNullOrWhiteSpace(format) ? "F" : format;
-            }
+            var format = Properties.Settings.Default.DateFormat;
+            if (string.IsNullOrWhiteSpace(format))
+                format = "F";
+            TimeText = ClockTextFormatter.Format(DateTime.Now, format, CultureInfo.CurrentCulture);
         }
 
         private void OnPropertyChanged(string propertyName)

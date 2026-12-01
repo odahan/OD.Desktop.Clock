@@ -439,6 +439,17 @@ namespace Clock
             Properties.Settings.Default.DateFormat = format;
             Properties.Settings.Default.Save();
 
+            // Update the Custom format TextBox to reflect the newly selected preset.
+            CustomFormatTextBox?.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (CustomFormatTextBox != null)
+                {
+                    CustomFormatTextBox.Text = format;
+                    // Keep the ViewModel in sync too.
+                    ViewModel.CustomFormat = format;
+                }
+            }));
+
             // Clicking the current format unchecks it automatically; restore
             // the check mark right away.
             UpdateDateFormatMenu();

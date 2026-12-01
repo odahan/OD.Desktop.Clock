@@ -49,6 +49,11 @@
                       Click="ToggleTopmost_Click" />
             <Separator />
 
+            <MenuItem Header="Custom format" StaysOpenOnClick="True">
+                <TextBox x:Name="CustomFormatTextBox" Width="300"
+                         FontFamily="Consolas, monospace"
+                         Text="{Binding CustomFormat, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </MenuItem>
             <MenuItem x:Name="DateFormatMenuItem" Header="Date format">
                 <MenuItem Header="Full date and time"
                           Tag="F"
