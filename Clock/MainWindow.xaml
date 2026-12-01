@@ -43,9 +43,10 @@
 
     <Window.ContextMenu>
         <ContextMenu>
-            <MenuItem Command="app:ApplicationCommands.ToggleTopmost"
+            <MenuItem Header="Topmost window"
                       IsCheckable="True"
-                      IsChecked="{app:Settings Topmost, Mode=OneWay}"/>
+                      IsChecked="{app:Settings Topmost, Mode=OneWay}"
+                      Click="ToggleTopmost_Click" />
             <Separator />
 
             <MenuItem x:Name="DateFormatMenuItem" Header="Date format">
@@ -84,6 +85,7 @@
                 </TextBox>
             </MenuItem>
             <MenuItem Header="Change Font Color" Command="app:ApplicationCommands.ChangeFontColor" />
+            <MenuItem Header="Change Font..." Click="ChangeFont_Click" />
 
             <Separator />
             <MenuItem Header="Black background"

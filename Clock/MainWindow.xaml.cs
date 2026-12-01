@@ -310,6 +310,40 @@ namespace Clock
             Properties.Settings.Default.Save();
         }
 
+        private void ToggleTopmost_Click(object sender, RoutedEventArgs e)
+        {
+            Properties.Settings.Default.Topmost = !Properties.Settings.Default.Topmost;
+            Properties.Settings.Default.Save();
+        }
+
+        private void ChangeFont_Click(object sender, RoutedEventArgs e)
+        {
+            using (var dialog = new System.Windows.Forms.FontDialog())
+            {
+                try
+                {
+                    var family = new System.Drawing.FontFamily(Properties.Settings.Default.TimeFontFamily);
+                    float size = 80f;
+                    float.TryParse(Properties.Settings.Default.TimeFontSize, out size);
+                    dialog.Font = new System.Drawing.Font(family, size > 0 ? size : 80f);
+                }
+                catch
+                {
+                }
+
+                dialog.ShowEffects = false;
+                dialog.FontMustExist = true;
+
+                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    Properties.Settings.Default.TimeFontFamily = dialog.Font.FontFamily.Name;
+                    Properties.Settings.Default.TimeFontSize = (dialog.Font.Size * 4.0 / 3.0).ToString("0.##");
+                    Properties.Settings.Default.Save();
+                    Dispatcher.BeginInvoke(new Action(UpdateClockWidth));
+                }
+            }
+        }
+
         private void ChangeFontColorOnExecuted(object sender, ExecutedRoutedEventArgs e)
         {
             var colorPickerWindow = new ColorPickerWindow { Owner = this };
